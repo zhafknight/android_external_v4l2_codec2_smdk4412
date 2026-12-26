@@ -62,6 +62,11 @@ bool isValidPixFmtForCodec(VideoCodec codec, uint32_t pixFmt) {
     case V4L2_PIX_FMT_AV1_FRAME:
         return codec == VideoCodec::AV1;
         break;
+    case V4L2_PIX_FMT_MPEG4:
+    case V4L2_PIX_FMT_XVID:
+        return codec == VideoCodec::MPEG4;
+    case V4L2_PIX_FMT_H263:
+        return codec == VideoCodec::H263;
     default:
         ALOGE("Unhandled pixelformat %s", fourccToString(pixFmt).c_str());
         return false;
@@ -1579,6 +1584,10 @@ uint32_t V4L2Device::videoCodecToPixFmt(VideoCodec codec) {
         return V4L2_PIX_FMT_HEVC;
     case VideoCodec::AV1:
         return V4L2_PIX_FMT_AV1;
+    case VideoCodec::MPEG4:
+        return V4L2_PIX_FMT_MPEG4;
+    case VideoCodec::H263:
+        return V4L2_PIX_FMT_H263;
     }
 }
 
@@ -1678,6 +1687,17 @@ std::vector<C2Config::level_t> V4L2Device::queryC2Levels(uint32_t pixFmt) {
                       C2Config::LEVEL_AV1_7_1, C2Config::LEVEL_AV1_7_2, C2Config::LEVEL_AV1_7_3};
         }
         break;
+    case V4L2_PIX_FMT_MPEG4:
+    case V4L2_PIX_FMT_XVID:
+        levels = {C2Config::LEVEL_MP4V_0, C2Config::LEVEL_MP4V_0B, C2Config::LEVEL_MP4V_1,
+                  C2Config::LEVEL_MP4V_2, C2Config::LEVEL_MP4V_3,  C2Config::LEVEL_MP4V_3B,
+                  C2Config::LEVEL_MP4V_4, C2Config::LEVEL_MP4V_4A, C2Config::LEVEL_MP4V_5};
+        break;
+    case V4L2_PIX_FMT_H263:
+        levels = {C2Config::LEVEL_H263_10, C2Config::LEVEL_H263_20, C2Config::LEVEL_H263_30,
+                  C2Config::LEVEL_H263_40, C2Config::LEVEL_H263_45, C2Config::LEVEL_H263_50,
+                  C2Config::LEVEL_H263_60, C2Config::LEVEL_H263_70};
+        break;
     default:
         ALOGE("Unhandled pixelformat %s", fourccToString(pixFmt).c_str());
         return {};
@@ -1775,6 +1795,13 @@ std::vector<C2Config::profile_t> V4L2Device::queryC2Profiles(uint32_t pixFmt) {
             ALOGW("Driver doesn't support QUERY AV1 profiles, use default values, Profile0");
             profiles = {C2Config::PROFILE_AV1_0};
         }
+        break;
+    case V4L2_PIX_FMT_MPEG4:
+    case V4L2_PIX_FMT_XVID:
+        profiles = {C2Config::PROFILE_MP4V_SIMPLE, C2Config::PROFILE_MP4V_ADVANCED_SIMPLE};
+        break;
+    case V4L2_PIX_FMT_H263:
+        profiles = {C2Config::PROFILE_H263_BASELINE, C2Config::PROFILE_H263_ISWV2};
         break;
     default:
         ALOGE("Unhandled pixelformat %s", fourccToString(pixFmt).c_str());

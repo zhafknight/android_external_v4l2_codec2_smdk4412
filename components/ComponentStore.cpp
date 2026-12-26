@@ -183,6 +183,12 @@ std::shared_ptr<const C2Component::Traits> ComponentStore::getTraits(const C2Str
     case VideoCodec::AV1:
         traits->mediaType = MEDIA_MIMETYPE_VIDEO_AV1;
         break;
+    case VideoCodec::MPEG4:
+        traits->mediaType = MEDIA_MIMETYPE_VIDEO_MPEG4;
+        break;
+    case VideoCodec::H263:
+        traits->mediaType = MEDIA_MIMETYPE_VIDEO_H263;
+        break;
     }
 
     mCachedTraits.emplace(name, traits);

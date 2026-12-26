@@ -23,6 +23,10 @@ const char* VideoCodecToString(VideoCodec codec) {
         return "HEVC";
     case VideoCodec::AV1:
         return "AV1";
+    case VideoCodec::MPEG4:
+        return "MPEG4";
+    case VideoCodec::H263:
+        return "H263";
     }
 }
 

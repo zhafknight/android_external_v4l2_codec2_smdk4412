@@ -59,6 +59,9 @@ bool waitForDRC(const C2ConstLinearBlock& input, std::optional<VideoCodec> codec
     case VideoCodec::AV1:
         // This is not easily checked and is not breaking to ignore
         break;
+    case VideoCodec::MPEG4:
+    case VideoCodec::H263:
+        return true;
     }
 
     return false;

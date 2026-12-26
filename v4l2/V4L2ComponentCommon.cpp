@@ -21,6 +21,8 @@ const std::string V4L2ComponentName::kVP8Decoder = "c2.v4l2.vp8.decoder";
 const std::string V4L2ComponentName::kVP9Decoder = "c2.v4l2.vp9.decoder";
 const std::string V4L2ComponentName::kHEVCDecoder = "c2.v4l2.hevc.decoder";
 const std::string V4L2ComponentName::kAV1Decoder = "c2.v4l2.av1.decoder";
+const std::string V4L2ComponentName::kMPEG4Decoder = "c2.v4l2.mpeg4.decoder";
+const std::string V4L2ComponentName::kH263Decoder = "c2.v4l2.h263.decoder";
 const std::string V4L2ComponentName::kH264SecureDecoder = "c2.v4l2.avc.decoder.secure";
 const std::string V4L2ComponentName::kVP8SecureDecoder = "c2.v4l2.vp8.decoder.secure";
 const std::string V4L2ComponentName::kVP9SecureDecoder = "c2.v4l2.vp9.decoder.secure";
@@ -30,7 +32,8 @@ const std::string V4L2ComponentName::kHEVCSecureDecoder = "c2.v4l2.hevc.decoder.
 bool V4L2ComponentName::isValid(const std::string& name) {
     return name == kH264Encoder || name == kVP8Encoder || name == kVP9Encoder ||
            name == kH264Decoder || name == kVP8Decoder || name == kVP9Decoder ||
-           name == kHEVCDecoder || name == kAV1Decoder || name == kH264SecureDecoder ||
+           name == kHEVCDecoder || name == kAV1Decoder || name == kMPEG4Decoder ||
+           name == kH263Decoder || name == kH264SecureDecoder ||
            name == kVP8SecureDecoder || name == kVP9SecureDecoder || name == kHEVCSecureDecoder;
 }
 
@@ -47,7 +50,7 @@ bool V4L2ComponentName::isDecoder(const std::string& name) {
     static const std::set<std::string> kValidDecoders = {
             kH264Decoder, kH264SecureDecoder, kVP8Decoder,  kVP8SecureDecoder,
             kVP9Decoder,  kVP9SecureDecoder,  kHEVCDecoder, kHEVCSecureDecoder,
-            kAV1Decoder,
+            kAV1Decoder,  kMPEG4Decoder,      kH263Decoder,
     };
 
     return kValidDecoders.find(name) != kValidDecoders.end();
@@ -62,6 +65,7 @@ std::optional<VideoCodec> V4L2ComponentName::getCodec(const std::string& name) {
 
             {kVP8Decoder, VideoCodec::VP8},   {kVP8SecureDecoder, VideoCodec::VP8},
             {kVP8Encoder, VideoCodec::VP8},
+            {kMPEG4Decoder, VideoCodec::MPEG4}, {kH263Decoder, VideoCodec::H263},
 
             {kVP9Decoder, VideoCodec::VP9},   {kVP9SecureDecoder, VideoCodec::VP9},
             {kVP9Encoder, VideoCodec::VP9},
