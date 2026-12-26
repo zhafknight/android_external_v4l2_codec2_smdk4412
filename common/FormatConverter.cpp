@@ -18,6 +18,7 @@
 #include <android/hardware/graphics/common/1.0/types.h>
 #include <inttypes.h>
 #include <libyuv.h>
+#include <system/graphics.h>
 #include <ui/GraphicBuffer.h>
 #include <utils/Log.h>
 #include <utils/Trace.h>
@@ -171,16 +172,111 @@ c2_status_t FormatConverter::allocateBuffers(uint32_t count) {
             return C2_NO_MEMORY;
         }
         mGraphicBlocks.emplace_back(new BlockEntry(std::move(block)));
+        mGraphicBlocks.back()->mIndex = i;
         mAvailableQueue.push(mGraphicBlocks.back().get());
     }
 
+    if (mOutFormat == VideoPixelFormat::NV12) setupHwConverter();
+
     return C2_OK;
+}
+
+void FormatConverter::setupHwConverter() {
+    if (mGraphicBlocks.empty()) return;
+
+    uint32_t dstStride, dstHeight;
+    {
+        C2GraphicView view = mGraphicBlocks.front()->mBlock->map().get();
+        if (view.error() != C2_OK) return;
+        const C2PlanarLayout layout = view.layout();
+        const uint8_t* y = view.data()[C2PlanarLayout::PLANE_Y];
+        const uint8_t* u = view.data()[C2PlanarLayout::PLANE_U];
+        const uint8_t* v = view.data()[C2PlanarLayout::PLANE_V];
+        const int32_t yStride = layout.planes[C2PlanarLayout::PLANE_Y].rowInc;
+        const int32_t uvStride = layout.planes[C2PlanarLayout::PLANE_U].rowInc;
+        if (yStride <= 0 || uvStride != yStride || v != u + 1 || u <= y ||
+            (u - y) % yStride) {
+            ALOGI("Output layout is not contiguous NV12, HW CSC disabled");
+            return;
+        }
+        dstStride = static_cast<uint32_t>(yStride);
+        dstHeight = static_cast<uint32_t>((u - y) / yStride);
+    }
+
+    for (auto& entry : mGraphicBlocks) {
+        native_handle_t* nh = UnwrapNativeCodec2GrallocHandle(entry->mBlock->handle());
+        if (!nh || nh->numFds < 1) {
+            if (nh) native_handle_delete(nh);
+            return;
+        }
+        entry->mDmabuf.reset(dup(nh->data[0]));
+        native_handle_delete(nh);
+    }
+
+    mHwConverter = HwColorConverter::create(mVisibleSize.width, mVisibleSize.height, dstStride,
+                                            dstHeight, mGraphicBlocks.size());
+}
+
+bool FormatConverter::convertBlockHw(uint64_t frameIndex, const C2ConstGraphicBlock& inputBlock,
+                                     C2ConstGraphicBlock* convertedBlock) {
+    uint32_t width, height, format, stride, igbpSlot, generation;
+    uint64_t usage, igbpId;
+    android::_UnwrapNativeCodec2GrallocMetadata(inputBlock.handle(), &width, &height, &format,
+                                                &usage, &stride, &generation, &igbpId, &igbpSlot);
+    bool bgra;
+    switch (format) {
+    case HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED:
+    case HAL_PIXEL_FORMAT_RGBA_8888:
+    case HAL_PIXEL_FORMAT_RGBX_8888:
+        bgra = false;
+        break;
+    case HAL_PIXEL_FORMAT_BGRA_8888:
+        bgra = true;
+        break;
+    default:
+        return false;
+    }
+    if (width < static_cast<uint32_t>(mVisibleSize.width) ||
+        height < static_cast<uint32_t>(mVisibleSize.height))
+        return false;
+
+    native_handle_t* nh = UnwrapNativeCodec2GrallocHandle(inputBlock.handle());
+    if (!nh) return false;
+    if (nh->numFds < 1) {
+        native_handle_delete(nh);
+        return false;
+    }
+
+    if (inputBlock.fence().wait(1000000000ll) != C2_OK) {
+        native_handle_delete(nh);
+        return false;
+    }
+
+    BlockEntry* entry = mAvailableQueue.front();
+    bool ok = mHwConverter->convert(nh->data[0], stride, bgra, entry->mDmabuf.get(),
+                                    entry->mIndex);
+    native_handle_delete(nh);
+    if (!ok) return false;
+
+    entry->mAssociatedFrameIndex = frameIndex;
+    mAvailableQueue.pop();
+    *convertedBlock =
+            entry->mBlock->share(C2Rect(mVisibleSize.width, mVisibleSize.height), C2Fence());
+    return true;
 }
 
 c2_status_t FormatConverter::convertBlock(uint64_t frameIndex,
                                           const C2ConstGraphicBlock& inputBlock,
                                           C2ConstGraphicBlock* convertedBlock) {
     ATRACE_CALL();
+    if (mHwConverter && isReady()) {
+        if (convertBlockHw(frameIndex, inputBlock, convertedBlock)) return C2_OK;
+        if (++mHwFailures >= 3) {
+            ALOGW("HW CSC keeps failing, using CPU");
+            mHwConverter.reset();
+        }
+    }
+
     const C2GraphicView& inputView = inputBlock.map().get();
     C2PlanarLayout inputLayout = inputView.layout();
 

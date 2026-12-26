@@ -13,6 +13,8 @@
 #include <ui/Size.h>
 #include <utils/StrongPointer.h>
 
+#include <android-base/unique_fd.h>
+#include <v4l2_codec2/common/HwColorConverter.h>
 #include <v4l2_codec2/common/VideoPixelFormat.h>
 
 namespace android {
@@ -84,7 +86,13 @@ private:
 
         std::shared_ptr<C2GraphicBlock> mBlock;
         uint64_t mAssociatedFrameIndex = kNoFrameAssociated;
+        base::unique_fd mDmabuf;
+        uint32_t mIndex = 0;
     };
+
+    void setupHwConverter();
+    bool convertBlockHw(uint64_t frameIndex, const C2ConstGraphicBlock& inputBlock,
+                        C2ConstGraphicBlock* convertedBlock);
 
     FormatConverter() = default;
 
@@ -112,6 +120,9 @@ private:
     ui::Size mVisibleSize;
     // The video frame coded size.
     ui::Size mCodedSize;
+
+    std::unique_ptr<HwColorConverter> mHwConverter;
+    uint32_t mHwFailures = 0;
 };
 
 }  // namespace android
