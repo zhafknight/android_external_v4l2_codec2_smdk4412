@@ -40,6 +40,10 @@
 
 namespace android {
 
+namespace {
+constexpr int kMaxVideoDevices = 64;
+}  // namespace
+
 bool isValidPixFmtForCodec(VideoCodec codec, uint32_t pixFmt) {
     switch (pixFmt) {
     case V4L2_PIX_FMT_H264:
@@ -2598,7 +2602,7 @@ const V4L2Device::DeviceInfos& V4L2Device::getDeviceInfosForType(V4L2Device::Typ
     }
 
     DeviceInfos deviceInfos;
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < kMaxVideoDevices; ++i) {
         std::string path = base::StringPrintf("%s%d", kVideoDevicePattern, i);
 
         scoped_refptr<V4L2Device> device = V4L2Device::create();
