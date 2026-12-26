@@ -24,6 +24,9 @@ public:
     // Return the file descriptors of the corresponding buffer.
     const std::vector<int>& getFDs() const;
 
+    // Return the luma row pitch of the corresponding buffer, in pixels.
+    uint32_t getStride() const;
+
     // Getter and setter of the visible rectangle.
     void setVisibleRect(const Rect& visibleRect);
     const Rect& getVisibleRect() const;

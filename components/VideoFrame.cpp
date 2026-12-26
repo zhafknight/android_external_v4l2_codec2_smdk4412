@@ -34,6 +34,14 @@ const std::vector<int>& VideoFrame::getFDs() const {
     return mFds;
 }
 
+uint32_t VideoFrame::getStride() const {
+    uint32_t width, height, format, stride, generation, igbpSlot;
+    uint64_t usage, igbpId;
+    _UnwrapNativeCodec2GrallocMetadata(mGraphicBlock->handle(), &width, &height, &format, &usage,
+                                       &stride, &generation, &igbpId, &igbpSlot);
+    return stride;
+}
+
 void VideoFrame::setVisibleRect(const Rect& visibleRect) {
     mVisibleRect = visibleRect;
 }
