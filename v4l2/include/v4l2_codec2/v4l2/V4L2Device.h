@@ -421,6 +421,11 @@ public:
     // will be closed in the destructor.
     bool open(Type type, uint32_t v4l2PixFmt);
 
+    // Open a mem2mem node converting |srcFourcc| on its OUTPUT queue to |dstFourcc| on its CAPTURE
+    // queue. Matching nodes are used round-robin. Return true on success.
+    bool openConverter(uint32_t srcFourcc, uint32_t dstFourcc);
+    static bool hasConverter(uint32_t srcFourcc, uint32_t dstFourcc);
+
     // Returns the V4L2Queue corresponding to the requested |type|, or nullptr if the requested
     // queue type is not supported.
     scoped_refptr<V4L2Queue> getQueue(enum v4l2_buf_type type);
@@ -435,7 +440,9 @@ public:
     // - |pollBuffers| is true and |pollDevice| is true and there is new data to
     //   be read from the device; in this case |*buffersPending| will be set to true.
     // Returns false on error, true otherwise. This method should be called from a separate thread.
-    bool poll(bool pollDevice, bool pollBuffers, bool* eventPending, bool* buffersPending);
+    bool poll(bool pollDevice, bool pollBuffers, bool* eventPending, bool* buffersPending,
+              bool* idle = nullptr);
+    bool pollsEvents() const { return mPollEvents; }
 
     // These methods are used to interrupt the thread sleeping on poll() and force it to return
     // regardless of device state, which is usually when the client is no longer interested in what
@@ -512,6 +519,8 @@ private:
 
     // Enumerate all V4L2 devices on the system for |type| and return them
     static const DeviceInfos& getDeviceInfosForType(V4L2Device::Type type);
+    static const std::vector<std::string>& getConverterPaths(uint32_t srcFourcc,
+                                                             uint32_t dstFourcc);
 
     friend class ::base::RefCountedThreadSafe<V4L2Device>;
     V4L2Device(uint32_t debugStreamId);
@@ -544,6 +553,7 @@ private:
 
     // eventfd fd to signal device poll thread when its poll() should be interrupted.
     ::base::ScopedFD mDevicePollInterruptFd;
+    bool mPollEvents = true;
 
     // Associates a v4l2_buf_type to its queue.
     ::base::flat_map<enum v4l2_buf_type, V4L2Queue*> mQueues;

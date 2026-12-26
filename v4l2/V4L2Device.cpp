@@ -24,6 +24,8 @@
 #include <utils/Trace.h>
 
 #include <algorithm>
+#include <atomic>
+#include <map>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -1203,7 +1205,8 @@ int V4L2Device::ioctl(int request, void* arg) {
     return HANDLE_EINTR(::ioctl(mDeviceFd.get(), request, arg));
 }
 
-bool V4L2Device::poll(bool pollDevice, bool pollBuffers, bool* eventPending, bool* buffersPending) {
+bool V4L2Device::poll(bool pollDevice, bool pollBuffers, bool* eventPending, bool* buffersPending,
+                      bool* idle) {
     struct pollfd pollfds[2];
     nfds_t nfds;
     int pollfd = -1;
@@ -1211,6 +1214,8 @@ bool V4L2Device::poll(bool pollDevice, bool pollBuffers, bool* eventPending, boo
     pollfds[0].fd = mDevicePollInterruptFd.get();
     pollfds[0].events = POLLIN | POLLERR;
     nfds = 1;
+
+    if (!mPollEvents && !pollBuffers) pollDevice = false;
 
     if (pollDevice) {
         ALOGV("adding device fd to poll() set");
@@ -1230,6 +1235,7 @@ bool V4L2Device::poll(bool pollDevice, bool pollBuffers, bool* eventPending, boo
     }
     *eventPending = (pollfd != -1 && pollfds[pollfd].revents & POLLPRI);
     *buffersPending = (pollfd != -1 && pollfds[pollfd].revents & (POLLIN | POLLOUT));
+    if (idle) *idle = pollfd != -1 && !*buffersPending && (pollfds[pollfd].revents & POLLERR);
     return true;
 }
 
@@ -2573,6 +2579,67 @@ void V4L2Device::closeDevice() {
     ALOGV("%s()", __func__);
 
     mDeviceFd.reset();
+}
+
+// static
+const std::vector<std::string>& V4L2Device::getConverterPaths(uint32_t srcFourcc,
+                                                              uint32_t dstFourcc) {
+    static std::mutex sLock;
+    static std::map<std::pair<uint32_t, uint32_t>, std::vector<std::string>> sCache;
+
+    std::lock_guard lock(sLock);
+    const auto key = std::make_pair(srcFourcc, dstFourcc);
+    auto it = sCache.find(key);
+    if (it != sCache.end()) return it->second;
+
+    std::vector<std::string> paths;
+    for (int i = 0; i < kMaxVideoDevices; ++i) {
+        std::string path = base::StringPrintf("/dev/video%d", i);
+        scoped_refptr<V4L2Device> device = V4L2Device::create();
+        if (!device->openDevicePath(path, Type::kDecoder)) continue;
+
+        if (device->hasCapabilities(V4L2_CAP_VIDEO_M2M_MPLANE | V4L2_CAP_STREAMING)) {
+            const auto src = device->enumerateSupportedPixelformats(V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE);
+            const auto dst =
+                    device->enumerateSupportedPixelformats(V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE);
+            if (std::find(src.begin(), src.end(), srcFourcc) != src.end() &&
+                std::find(dst.begin(), dst.end(), dstFourcc) != dst.end()) {
+                ALOGI("Found %s -> %s converter: %s", fourccToString(srcFourcc).c_str(),
+                      fourccToString(dstFourcc).c_str(), path.c_str());
+                paths.push_back(path);
+            }
+        }
+        device->closeDevice();
+    }
+
+    return sCache.emplace(key, std::move(paths)).first->second;
+}
+
+// static
+bool V4L2Device::hasConverter(uint32_t srcFourcc, uint32_t dstFourcc) {
+    return !getConverterPaths(srcFourcc, dstFourcc).empty();
+}
+
+bool V4L2Device::openConverter(uint32_t srcFourcc, uint32_t dstFourcc) {
+    static std::atomic<uint32_t> sNext{0};
+
+    const auto& paths = getConverterPaths(srcFourcc, dstFourcc);
+    if (paths.empty()) return false;
+
+    const uint32_t first = sNext.fetch_add(1);
+    for (size_t i = 0; i < paths.size(); ++i) {
+        const std::string& path = paths[(first + i) % paths.size()];
+        if (!openDevicePath(path, Type::kDecoder)) continue;
+
+        mDevicePollInterruptFd.reset(eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC));
+        if (!mDevicePollInterruptFd.is_valid()) {
+            closeDevice();
+            return false;
+        }
+        mPollEvents = false;
+        return true;
+    }
+    return false;
 }
 
 // static
