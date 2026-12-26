@@ -479,7 +479,10 @@ void DecodeComponent::onDecodeDone(int32_t bitstreamId, VideoDecoder::DecodeStat
     ALOG_ASSERT(mDecoderTaskRunner->RunsTasksInCurrentSequence());
 
     auto it = mWorksAtDecoder.find(bitstreamId);
-    ALOG_ASSERT(it != mWorksAtDecoder.end());
+    if (it == mWorksAtDecoder.end()) {
+        ALOGW("Decode done for abandoned work, bitstreamId=%d", bitstreamId);
+        return;
+    }
     C2Work* work = it->second.get();
 
     switch (status) {
@@ -525,8 +528,7 @@ void DecodeComponent::onOutputFrameReady(std::unique_ptr<VideoFrame> frame) {
     const int32_t bitstreamId = frame->getBitstreamId();
     auto it = mWorksAtDecoder.find(bitstreamId);
     if (it == mWorksAtDecoder.end()) {
-        ALOGE("Work with bitstreamId=%d not found, already abandoned?", bitstreamId);
-        reportError(C2_CORRUPTED);
+        ALOGW("Work with bitstreamId=%d not found, already abandoned; frame dropped", bitstreamId);
         return;
     }
     C2Work* work = it->second.get();
