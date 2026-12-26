@@ -496,6 +496,14 @@ void DecodeComponent::onDecodeDone(int32_t bitstreamId, VideoDecoder::DecodeStat
         reportError(C2_CORRUPTED);
         return;
 
+    case VideoDecoder::DecodeStatus::kDropped:
+        work->input.buffers.front().reset();
+        work->worklets.front()->output.flags = static_cast<C2FrameData::flags_t>(
+                work->worklets.front()->output.flags | C2FrameData::FLAG_DROP_FRAME);
+        mOutputBitstreamIds.push(bitstreamId);
+        pumpReportWork();
+        return;
+
     case VideoDecoder::DecodeStatus::kOk:
         // Release the input buffer.
         work->input.buffers.front().reset();
@@ -792,6 +800,7 @@ void DecodeComponent::onDrainDone(VideoDecoder::DecodeStatus status) {
 
     switch (status) {
     case VideoDecoder::DecodeStatus::kAborted:
+    case VideoDecoder::DecodeStatus::kDropped:
         return;
 
     case VideoDecoder::DecodeStatus::kError:

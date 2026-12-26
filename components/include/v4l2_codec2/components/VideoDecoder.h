@@ -23,6 +23,7 @@ public:
         kOk = 0,   // Everything went as planned.
         kAborted,  // Read aborted due to Flush() during pending read.
         kError,    // Decoder returned decode error.
+        kDropped,  // Input consumed without producing a picture.
     };
     static const char* DecodeStatusToString(DecodeStatus status);
 

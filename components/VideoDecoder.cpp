@@ -15,6 +15,8 @@ const char* VideoDecoder::DecodeStatusToString(VideoDecoder::DecodeStatus status
         return "ABORTED";
     case VideoDecoder::DecodeStatus::kError:
         return "ERROR";
+    case VideoDecoder::DecodeStatus::kDropped:
+        return "DROPPED";
     }
 }
 

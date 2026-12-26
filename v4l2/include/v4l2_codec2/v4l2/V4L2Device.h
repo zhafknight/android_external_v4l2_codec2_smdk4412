@@ -159,6 +159,7 @@ class V4L2ReadableBuffer : public ::base::RefCountedThreadSafe<V4L2ReadableBuffe
 public:
     // Returns whether the V4L2_BUF_FLAG_LAST flag is set for this buffer.
     bool isLast() const;
+    bool isError() const;
     // Returns whether the V4L2_BUF_FLAG_KEYFRAME flag is set for this buffer.
     bool isKeyframe() const;
     // Return the timestamp set by the driver on this buffer.

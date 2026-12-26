@@ -640,7 +640,8 @@ void V4L2Decoder::serviceDeviceTask(bool event) {
             ALOGW("Callback is already abandoned.");
             continue;
         }
-        std::move(it->second).Run(VideoDecoder::DecodeStatus::kOk);
+        std::move(it->second).Run(dequeuedBuffer->isError() ? VideoDecoder::DecodeStatus::kDropped
+                                                            : VideoDecoder::DecodeStatus::kOk);
         mPendingDecodeCbs.erase(it);
     }
 
