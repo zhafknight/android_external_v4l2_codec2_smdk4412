@@ -279,6 +279,9 @@ void VideoFramePool::getVideoFrameTask() {
 
     if (err != C2_OK) {
         ALOGE("%s(): Failed to fetch block, err=%d", __func__, err);
+        mClientTaskRunner->PostTask(
+                FROM_HERE, ::base::BindOnce(&VideoFramePool::onVideoFrameReady, mClientWeakThis,
+                                            std::nullopt));
         return;
     }
 
