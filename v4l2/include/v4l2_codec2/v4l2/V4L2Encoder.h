@@ -162,6 +162,8 @@ private:
 
     // Whether we need to manually cache and prepend SPS and PPS to IDR frames.
     bool mInjectParamsBeforeIDR = false;
+    bool mMfc51 = false;
+    uint32_t mTargetBitrate = 0;
     // The latest cached SPS and PPS (without H.264 start code).
     std::vector<uint8_t> mCachedSPS;
     std::vector<uint8_t> mCachedPPS;

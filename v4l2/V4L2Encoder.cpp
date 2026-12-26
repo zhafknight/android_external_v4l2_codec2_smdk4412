@@ -47,6 +47,20 @@ size_t GetMaxOutputBufferSize(const ui::Size& size) {
 #define V4L2_CID_MPEG_VIDEO_PREPEND_SPSPPS_TO_IDR (V4L2_CID_MPEG_BASE + 644)
 #endif
 
+constexpr int32_t kMfc51MinQp = 10;
+constexpr uint32_t kMfc51NominalFps = 30;
+
+int32_t mfc51FrameQp(uint32_t bitrate, const ui::Size& size) {
+    const uint64_t pixelRate = static_cast<uint64_t>(size.width) * size.height * kMfc51NominalFps;
+    if (!pixelRate) return 26;
+    const uint64_t milliBpp = static_cast<uint64_t>(bitrate) * 1000 / pixelRate;
+    if (milliBpp >= 200) return 20;
+    if (milliBpp >= 100) return 23;
+    if (milliBpp >= 50) return 26;
+    if (milliBpp >= 25) return 30;
+    return 34;
+}
+
 }  // namespace
 
 // static
@@ -257,6 +271,8 @@ bool V4L2Encoder::initialize(C2Config::profile_t outputProfile, std::optional<ui
         ALOGE("Failed to get V4L2 device queues");
         return false;
     }
+
+    mTargetBitrate = bitrate;
 
     // Configure the requested bitrate mode and bitrate on the device.
     if (!configureBitrateMode(bitrateMode) || !setBitrate(bitrate)) return false;
@@ -593,6 +609,19 @@ bool V4L2Encoder::configureDevice(C2Config::profile_t outputProfile,
     ALOGV("%s()", __func__);
     ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
 
+    if (mMfc51) {
+        mDevice->setExtCtrls(V4L2_CTRL_CLASS_MPEG,
+                             {V4L2ExtCtrl(V4L2_CID_MPEG_VIDEO_FRAME_RC_ENABLE, 0),
+                              V4L2ExtCtrl(V4L2_CID_MPEG_VIDEO_MB_RC_ENABLE, 0)});
+        mDevice->setExtCtrls(V4L2_CTRL_CLASS_MPEG,
+                             {V4L2ExtCtrl(V4L2_CID_MPEG_VIDEO_GOP_SIZE, 0)});
+        if (outputProfile >= C2Config::PROFILE_AVC_BASELINE &&
+            outputProfile <= C2Config::PROFILE_AVC_ENHANCED_MULTIVIEW_DEPTH_HIGH) {
+            return configureH264(outputProfile, outputH264Level);
+        }
+        return true;
+    }
+
     // Enable frame-level bitrate control. This is the only mandatory general control.
     if (!mDevice->setExtCtrls(V4L2_CTRL_CLASS_MPEG,
                               {V4L2ExtCtrl(V4L2_CID_MPEG_VIDEO_FRAME_RC_ENABLE, 1)})) {
@@ -665,12 +694,29 @@ bool V4L2Encoder::configureH264(C2Config::profile_t outputProfile,
     // Ignore return value as these controls are optional.
     mDevice->setExtCtrls(V4L2_CTRL_CLASS_MPEG, std::move(h264Ctrls));
 
+    if (mMfc51) {
+        const int32_t qp = mfc51FrameQp(mTargetBitrate, mVisibleSize);
+        ALOGI("MFC v5.1 %dx%d @ %u bps: fixed QP %d", mVisibleSize.width, mVisibleSize.height,
+              mTargetBitrate, qp);
+        std::vector<V4L2ExtCtrl> qpCtrls;
+        qpCtrls.emplace_back(V4L2_CID_MPEG_VIDEO_H264_MIN_QP, kMfc51MinQp);
+        qpCtrls.emplace_back(V4L2_CID_MPEG_VIDEO_H264_I_FRAME_QP, qp);
+        qpCtrls.emplace_back(V4L2_CID_MPEG_VIDEO_H264_P_FRAME_QP, qp);
+        if (!mDevice->setExtCtrls(V4L2_CTRL_CLASS_MPEG, std::move(qpCtrls))) {
+            ALOGW("Failed to set MFC QP range");
+        }
+    }
+
     return true;
 }
 
 bool V4L2Encoder::configureBitrateMode(C2Config::bitrate_mode_t bitrateMode) {
     ALOGV("%s()", __func__);
     ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
+
+    mMfc51 = mDevice->isCtrlExposed(V4L2_CID_MPEG_MFC51_VIDEO_RC_REACTION_COEFF) &&
+             !mDevice->isCtrlExposed(V4L2_CID_MPEG_VIDEO_BITRATE_MODE);
+    if (mMfc51) return true;
 
     v4l2_mpeg_video_bitrate_mode v4l2BitrateMode =
             V4L2Device::c2BitrateModeToV4L2BitrateMode(bitrateMode);
