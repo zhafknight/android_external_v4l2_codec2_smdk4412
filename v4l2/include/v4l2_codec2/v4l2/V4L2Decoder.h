@@ -8,9 +8,13 @@
 #include <stdint.h>
 
 #include <cstdint>
+#include <deque>
+#include <map>
 #include <memory>
 #include <optional>
+#include <queue>
 #include <utility>
+#include <vector>
 
 #include <base/callback.h>
 #include <base/memory/weak_ptr.h>
@@ -24,6 +28,7 @@
 #include <v4l2_codec2/components/VideoFrame.h>
 #include <v4l2_codec2/components/VideoFramePool.h>
 #include <v4l2_codec2/plugin_store/DmabufHelpers.h>
+#include <v4l2_codec2/v4l2/V4L2Converter.h>
 #include <v4l2_codec2/v4l2/V4L2Device.h>
 
 namespace android {
@@ -93,6 +98,17 @@ private:
     void tryFetchVideoFrame();
     void onVideoFrameReady(std::optional<VideoFramePool::FrameWithBlockId> frameWithBlockId);
 
+    // Tiled output path: the decoder owns its CAPTURE buffers and a hardware converter writes
+    // linear frames into the client's graphic blocks.
+    bool setupTiledOutputFormat(const ui::Size& size);
+    bool startTiledOutput();
+    bool recycleTiledBuffer(size_t bufferId);
+    void onTiledFrameReady(std::unique_ptr<VideoFrame> frame, uint32_t blockId);
+    void onConverted(uint32_t generation, size_t bufferId, int32_t bitstreamId,
+                     std::unique_ptr<VideoFrame> frame,
+                     bool success);
+    void maybeFinishTiledDrain();
+
     std::optional<size_t> getNumOutputBuffers();
     std::optional<struct v4l2_format> getFormatInfo();
     Rect getVisibleRect(const ui::Size& codedSize);
@@ -153,6 +169,17 @@ private:
     // buffers. This maintains an association between a block ID and a specific
     // V4L2 buffer index.
     std::map<size_t, size_t> mBlockIdToV4L2Id;
+
+    bool mTiled = false;
+    std::unique_ptr<V4L2Converter> mConverter;
+    std::vector<std::vector<::base::ScopedFD>> mTiledFds;
+    std::deque<std::pair<size_t, int32_t>> mTiledReady;
+    bool mTiledLastPending = false;
+    uint32_t mTiledGeneration = 0;
+    int32_t mLastQueuedBitstreamId = -1;
+    int32_t mStaleBitstreamFloor = -1;
+    bool isStaleBitstream(int32_t bitstreamId) const;
+    size_t mTiledPoolSize = 0;
 
     State mState = State::Idle;
 
