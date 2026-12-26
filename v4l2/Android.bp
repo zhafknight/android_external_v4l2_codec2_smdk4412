@@ -19,6 +19,7 @@ cc_library {
         "V4L2ComponentCommon.cpp",
         "V4L2ComponentFactory.cpp",
         "V4L2ComponentStore.cpp",
+        "V4L2Converter.cpp",
         "V4L2Decoder.cpp",
         "V4L2DecodeComponent.cpp",
         "V4L2Device.cpp",
