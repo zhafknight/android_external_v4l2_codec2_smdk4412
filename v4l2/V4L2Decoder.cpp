@@ -176,8 +176,7 @@ bool V4L2Decoder::start(const VideoCodec& codec, const size_t inputBufferSize,
         return false;
     }
     if (!setupInitialOutput()) {
-        ALOGE("Unable to setup initial output");
-        return false;
+        ALOGI("Deferring output queue setup until V4L2_EVENT_SOURCE_CHANGE");
     }
 
     if (!mDevice->startPolling(mTaskRunner,
@@ -369,7 +368,7 @@ void V4L2Decoder::decode(std::unique_ptr<ConstBitstreamBuffer> buffer, DecodeCB 
     // To determine if the DRC is pending, the access to the frame data is
     // required. It's not possible to access the frame directly for the secure
     // playback, so this check must be skipped. b/279834186
-    if (!mIsSecure && mInitialEosBuffer && !mPendingDRC)
+    if (!mIsSecure && (mInitialEosBuffer || !mOutputQueue->isStreaming()) && !mPendingDRC)
         mPendingDRC = waitForDRC(buffer->dmabuf, mCodec);
 
     mDecodeRequests.push(DecodeRequest(std::move(buffer), std::move(decodeCb)));
@@ -433,6 +432,16 @@ void V4L2Decoder::pumpDecodeRequest() {
             // This is likely to happen in the event of that the first resolution
             // change event wasn't dequeued before the drain request.
             if (!mOutputQueue->isStreaming()) {
+                if (!mPendingDRC) {
+                    auto request = std::move(mDecodeRequests.front());
+                    mDecodeRequests.pop();
+                    ALOGV("Terminate drain before DRC, no stream frames queued");
+                    mTaskRunner->PostTask(
+                            FROM_HERE,
+                            ::base::BindOnce(std::move(request.decodeCb),
+                                             VideoDecoder::DecodeStatus::kOk));
+                    return;
+                }
                 ALOGV("Wait for output queue to start streaming");
                 return;
             }
